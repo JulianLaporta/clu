@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover"/>
+<meta name="theme-color" content="#07060A"/>
+<meta name="description" content="La Mansión Blackwood — Detective Premium · Clue multijugador profesional"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<title>La Mansión Blackwood · Detective Premium</title>
+
+<!--
+  ══════════════════════════════════════════════════════════
+  ORDEN DE SCRIPTS — CRÍTICO para evitar "io is not defined"
+
+  Ambos scripts tienen `defer`:
+    1. socket.io.js  → se descarga en paralelo, ejecuta tras DOMContentLoaded
+    2. script.js     → ejecuta después de socket.io.js (en orden de declaración)
+
+  En script.js:
+    ✅ `let socket = null`  en módulo (NUNCA const dentro de un callback)
+    ✅ `socket = io()`      DENTRO de window.onload (garantiza que io existe)
+    ✅ doJoin(), doChat()   FUERA de window.onload (acceden a `socket` del módulo)
+  ══════════════════════════════════════════════════════════
+-->
+<script src="/socket.io/socket.io.js" defer></script>
+<script src="/script.js" defer></script>
+<link rel="stylesheet" href="/styles.css"/>
+</head>
+<body>
+
+<!-- ── Fondos animados ──────────────────────────────────── -->
+<div class="skull-bg"    id="skull-bg"     aria-hidden="true"></div>
+<div class="particles-bg" id="particles-bg" aria-hidden="true"></div>
+
+<!-- ── Controles globales (sonido + tema) ───────────────── -->
+<div class="global-controls">
+  <button class="ctrl-btn" id="sound-btn" title="Sonido" aria-label="Toggle sonido">🔊</button>
+  <button class="ctrl-btn" id="theme-btn" title="Tema"   aria-label="Toggle tema">🌙</button>
+</div>
+
+<!-- ════════════════════════════════════════════════════════
+     PANTALLA 1 — INTRO CINEMATOGRÁFICA
+════════════════════════════════════════════════════════ -->
+<div class="screen active" id="screen-intro">
+  <div class="intro-wrap" style="position:relative;z-index:1;">
+    <span class="intro-emblem">🕯</span>
+    <div class="intro-date">Ravensmoor · Octubre 1923</div>
+    <h1 class="intro-title">La Mansión Blackwood</h1>
+    <p class="intro-sub">Una noche que nadie olvidará</p>
+    <div class="intro-rule"></div>
+    <div class="intro-text">
+      <span id="intro-typed"></span><span class="cursor" id="intro-cursor"></span>
+    </div>
+    <div class="intro-dots" id="intro-dots">
+      <div class="intro-dot on"></div>
+      <div class="intro-dot"></div>
+      <div class="intro-dot"></div>
+      <div class="intro-dot"></div>
+      <div class="intro-dot"></div>
+      <div class="intro-dot"></div>
+    </div>
+    <p class="intro-skip" id="intro-skip" onclick="skipIntro()">
+      [ Toca o pulsa cualquier tecla para continuar ]
+    </p>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════
+     PANTALLA 2 — MENÚ PRINCIPAL
+════════════════════════════════════════════════════════ -->
+<div class="screen" id="screen-menu">
+  <div class="menu-wrap" style="position:relative;z-index:1;">
+
+    <div class="menu-logo">
+      <h1>Detective Base</h1>
+      <p>Una mansión. Seis sospechosos. Una noche para resolver el crimen.</p>
+    </div>
+
+    <div class="menu-case">
+      <span>☠ LORD EDMUND BLACKWOOD</span>
+      <span>📍 ESTUDIO — 11:47 PM</span>
+      <span>🔍 INSPECTOR: TÚ</span>
+    </div>
+
+    <div class="menu-modes">
+
+      <!-- Modo Historia -->
+      <div class="mode-card story-card" onclick="goDiff()">
+        <span class="badge badge-sp" style="position:absolute;top:12px;right:12px;">OFFLINE</span>
+        <div class="mode-top">
+          <span class="mode-icon">🕵️</span>
+          <div class="mode-title">
+            <h3>Modo Historia</h3>
+            <div class="badge badge-sp" style="margin-top:4px;">SINGLE PLAYER</div>
+          </div>
+        </div>
+        <p class="mode-desc">Encarna al Inspector Vance. Explora la mansión, interroga sospechosos, descubre pistas y resuelve el asesinato. 3 dificultades. Múltiples finales. Reconstrucción cinematográfica del crimen.</p>
+      </div>
+
+      <!-- Modo Online -->
+      <div class="mode-card online-card" onclick="goLogin()">
+        <span class="badge badge-mp" style="position:absolute;top:12px;right:12px;">ONLINE</span>
+        <div class="mode-top">
+          <span class="mode-icon">🌐</span>
+          <div class="mode-title">
+            <h3>Modo Online</h3>
+            <div class="badge badge-mp" style="margin-top:4px;">MULTIJUGADOR</div>
+          </div>
+        </div>
+        <p class="mode-desc">Compite en tiempo real contra otros detectives. Sistema Clue completo: tablero, cartas privadas, sugestiones con refutación y acusaciones. Turnos sincronizados. Chat en vivo. Logros.</p>
+      </div>
+
+      <!-- Modo Libre -->
+      <div class="mode-card free-card" onclick="goFree()">
+        <span class="badge badge-free" style="position:absolute;top:12px;right:12px;">SANDBOX</span>
+        <div class="mode-top">
+          <span class="mode-icon">🔍</span>
+          <div class="mode-title">
+            <h3>Modo Libre</h3>
+            <div class="badge badge-free" style="margin-top:4px;">EXPLORAR</div>
+          </div>
+        </div>
+        <p class="mode-desc">Revisa el expediente completo sin presión. Perfiles de sospechosos, sus secretos, fichas de armas y plano de la mansión. Ideal para aprender las mecánicas.</p>
+      </div>
+
+      <!-- Leaderboard -->
+      <div class="mode-card leader-card" onclick="goLeader()">
+        <span class="badge badge-rank" style="position:absolute;top:12px;right:12px;">GLOBAL</span>
+        <div class="mode-top">
+          <span class="mode-icon">🏆</span>
+          <div class="mode-title">
+            <h3>Ranking Global</h3>
+            <div class="badge badge-rank" style="margin-top:4px;">LEADERBOARD</div>
+          </div>
+        </div>
+        <p class="mode-desc">Los mejores detectives del mundo. Tabla actualizada con victorias, puntuación y tiempo de resolución. ¿Estás en el top?</p>
+      </div>
+
+    </div><!-- /menu-modes -->
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════
+     PANTALLA 3 — SELECCIÓN DE DIFICULTAD
+════════════════════════════════════════════════════════ -->
+<div class="screen" id="screen-difficulty">
+  <div class="diff-wrap" style="position:relative;z-index:1;">
+    <h2>Selecciona Dificultad</h2>
+    <p style="font-style:italic;color:var(--text2);font-size:.9rem;text-align:center;margin-top:-10px;">
+      La dificultad afecta el tiempo, las pistas disponibles y las ayudas.
+    </p>
+
+    <div class="diff-cards">
+
+      <div class="diff-card diff-easy" onclick="startStory('easy')">
+        <span class="diff-icon">🟢</span>
+        <div class="diff-info">
+          <h3>Investigador Novato</h3>
+          <p>Pistas claras, ayudas automáticas, solo 4 sospechosos. Perfecto para empezar.</p>
+        </div>
+        <div class="diff-stats">30 turnos<br/>4 sospechosos<br/>Ayuda cada 5</div>
+      </div>
+
+      <div class="diff-card diff-normal" onclick="startStory('normal')">
+        <span class="diff-icon">🟡</span>
+        <div class="diff-info">
+          <h3>Inspector Experimentado</h3>
+          <p>Equilibrio entre deducción y pistas. La experiencia completa del juego.</p>
+        </div>
+        <div class="diff-stats">22 turnos<br/>6 sospechosos<br/>Sin ayudas</div>
+      </div>
+
+      <div class="diff-card diff-hard" onclick="startStory('hard')">
+        <span class="diff-icon">🔴</span>
+        <div class="diff-info">
+          <h3>Detective Profesional</h3>
+          <p>Pistas engañosas, sin ayudas, tiempo muy limitado. Solo para los mejores.</p>
+        </div>
+        <div class="diff-stats">16 turnos<br/>6 sospechosos<br/>Pistas falsas</div>
+      </div>
+
+    </div>
+
+    <button class="btn btn-back" style="padding:9px 24px;" onclick="goBack()">← Volver</button>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════
+     PANTALLA 4 — CAPÍTULO / INTERSTITIAL
+════════════════════════════════════════════════════════ -->
+<div class="screen" id="screen-chapter">
+  <div class="chapter-box" style="position:relative;z-index:1;">
+    <div class="ch-label" id="ch-label">La Mansión Blackwood</div>
+    <div class="ch-rule"></div>
+    <h2 class="ch-title" id="ch-title">—</h2>
+    <div class="ch-rule"></div>
+    <div class="ch-text" id="ch-text"></div>
+    <button class="btn btn-gold" id="ch-continue" style="padding:13px 34px;margin-top:20px;">
+      Comenzar investigación →
+    </button>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════
+     PANTALLA 5 — MODO HISTORIA (single player)
+════════════════════════════════════════════════════════ -->
+<div class="screen" id="screen-story">
+  <div class="story-grid">
+
+    <!-- Header -->
+    <header class="s-hdr">
+      <div class="s-hdr-brand">🕵️ Inspector Vance</div>
+      <div class="s-stats">
+        <div class="stat stat-t">⏳ <strong id="sp-turns">22</strong></div>
+        <div class="stat stat-s">⭐ <strong id="sp-score">0</strong></div>
+        <div class="stat stat-c">🔍 <strong id="sp-clues">0</strong></div>
+        <button class="btn btn-ghost" style="padding:4px 10px;font-size:.58rem;" onclick="goArchive()" title="Archivo del Caso">📂</button>
+        <button class="btn btn-back"  style="padding:4px 10px;" onclick="goMenu()">← Menú</button>
+      </div>
+    </header>
+
+    <!-- Mapa / tablero mini -->
+    <aside class="s-map">
+      <div class="phdr">Plano de la Mansión</div>
+      <div class="mini-board" id="sp-board"></div>
+      <div class="phdr">Armas localizadas</div>
+      <div style="padding:8px 10px;overflow-y:auto;max-height:150px;" id="sp-weapons"></div>
+    </aside>
+
+    <!-- Narración central -->
+    <main class="s-main bg-mansion">
+      <div id="s-narrative"></div>
+      <div id="s-actions">
+
+        <div class="act-group" id="sp-move-g">
+          <span class="act-label">Moverse a</span>
+          <!-- botones generados dinámicamente -->
+        </div>
+
+        <div class="act-group">
+          <span class="act-label">Examinar</span>
+          <button class="act-btn act-examine" onclick="spExamine()">🔍 Examinar habitación</button>
+        </div>
+
+        <div class="act-group" id="sp-inter-g">
+          <span class="act-label">Interrogar</span>
+          <!-- botones generados dinámicamente -->
+        </div>
+
+        <div class="act-group">
+          <span class="act-label">Investigar</span>
+          <button class="act-btn act-deduce" onclick="spDeduce()">💡 Sugestión / Deducción</button>
+          <button class="act-btn act-ghost"  onclick="openSPAccuse()">⚖️ Acusación Final</button>
+          <button class="act-btn act-ghost"  onclick="goArchive()">📂 Archivo del Caso</button>
+        </div>
+
+      </div>
+    </main>
+
+    <!-- Cuaderno del detective -->
+    <aside class="s-book">
+      <div class="phdr">Cuaderno del Detective</div>
+      <div class="pbody">
+        <div id="sp-nb"></div>
+        <div class="nb-sec">Inventario de pistas</div>
+        <div class="clue-inv" id="sp-inv"></div>
+        <div class="nb-sec" style="margin-top:12px;">Armas en juego</div>
+        <div id="sp-nb-weapons"></div>
+        <div class="nb-sec" style="margin-top:12px;">Notas privadas</div>
+        <textarea
+          style="width:100%;height:80px;background:rgba(196,150,16,.03);border:1px solid var(--border);
+                 border-radius:var(--r);color:var(--text);font-family:var(--body);font-size:.79rem;
+                 padding:7px;resize:none;outline:none;line-height:1.5;"
+          placeholder="Escribe tus deducciones…"></textarea>
+        <div class="nb-sec" style="margin-top:12px;">Logros</div>
+        <div class="ach-grid" id="ach-grid" style="margin-top:4px;"></div>
+      </div>
+    </aside>
+
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════
+     PANTALLA 6 — LOGIN ONLINE
+════════════════════════════════════════════════════════ -->
+<div class="screen" id="screen-login">
+  <div class="login-box">
+    <span style="font-size:2.8rem;display:block;margin-bottom:14px;">🌐</span>
+    <h2>Modo Online</h2>
+    <p class="login-sub">Únete al lobby. Mínimo 2 jugadores para iniciar.</p>
+    <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;"/>
+    <input
+      class="text-input" id="o-name-input" type="text"
+      placeholder="Tu nombre de detective…" maxlength="20"
+      autocomplete="off" autocapitalize="words"/>
+    <button class="login-btn" id="o-login-btn">Entrar al lobby</button>
+    <p id="login-err"></p>
+    <button class="btn btn-back"
+      style="width:100%;margin-top:12px;padding:9px;justify-content:center;"
+      onclick="goBack()">← Volver al menú</button>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════
+     PANTALLA 7 — MODO ONLINE (multijugador)
+════════════════════════════════════════════════════════ -->
+<div class="screen" id="screen-online">
+  <div class="online-grid">
+
+    <!-- Header -->
+    <header class="o-hdr">
+      <div class="o-hdr-brand">🕯 Detective Base</div>
+      <div id="o-self" style="font-family:var(--mono);font-size:.65rem;color:var(--text3);">—</div>
+      <div id="o-phase" class="ph-lobby">LOBBY</div>
+    </header>
+
+    <!-- Panel izquierdo — jugadores + acciones -->
+    <aside class="o-left">
+      <div class="phdr">Jugadores</div>
+      <div class="pbody" id="o-players"></div>
+
+      <div id="o-actions">
+        <div id="o-tb">
+          <span id="o-tb-icon">⏳</span>&nbsp;
+          <span id="o-tb-text">Esperando inicio…</span>
+        </div>
+        <div class="moves-track">
+          <div class="moves-fill" id="o-moves-fill" style="width:100%"></div>
+        </div>
+
+        <button class="btn btn-gold"    id="o-btn-start">Iniciar Partida</button>
+        <button class="btn btn-suggest" id="o-btn-suggest" disabled>🔍 Sugerir</button>
+        <button class="btn btn-accuse"  id="o-btn-accuse"  disabled>⚖️ Acusar</button>
+        <button class="btn btn-ghost"   id="o-btn-end"     disabled>→ Fin Turno</button>
+        <button class="btn btn-restart" id="o-btn-restart" style="display:none">↺ Nuevo Juego</button>
+        <button class="btn btn-ghost"   id="o-btn-leader"  onclick="goLeader()" style="font-size:.58rem;">🏆 Ranking</button>
+        <button class="btn btn-back"    onclick="goMenu()" style="font-size:.58rem;">← Menú</button>
+      </div>
+    </aside>
+
+    <!-- Tablero central -->
+    <main class="o-board">
+      <div class="board-title">◈ Mansión Blackwood — Plano de Planta ◈</div>
+      <div id="o-grid"></div>
+      <div class="board-legend">
+        <div class="l-item"><div class="l-dot" style="background:var(--gold)"></div>Tu posición</div>
+        <div class="l-item"><div class="l-dot" style="background:var(--jade2)"></div>Movimiento libre</div>
+        <div class="l-item"><div class="l-dot" style="background:var(--blood2)"></div>Otro jugador</div>
+        <div class="l-item"><span style="font-size:.85rem">🔧</span>Arma</div>
+      </div>
+    </main>
+
+    <!-- Panel derecho — cartas + libreta + chat -->
+    <aside class="o-right">
+      <div class="phdr">Mis Cartas de Evidencia</div>
+      <div class="pbody">
+        <div id="o-cards">
+          <span style="color:var(--text3);font-style:italic;font-size:.8rem;">
+            Las cartas aparecerán al iniciar la partida.
+          </span>
+        </div>
+      </div>
+
+      <div id="o-np-wrap">
+        <div class="phdr">Libreta Privada</div>
+        <textarea id="o-notepad" placeholder="Tus deducciones…"></textarea>
+        <button id="o-np-save">Guardar</button>
+      </div>
+
+      <div id="o-chat-wrap">
+        <div class="phdr">Comunicaciones</div>
+        <div id="o-chat-log"></div>
+        <div id="o-chat-row">
+          <input id="o-chat-in" type="text"
+            placeholder="Escribe un mensaje…" maxlength="200" autocomplete="off"/>
+          <button id="o-chat-send" aria-label="Enviar">↑</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Footer -->
+    <footer class="o-foot">
+      <span>Jugadores: <strong id="o-f-players">0</strong></span>
+      <span>Turno: <strong id="o-f-turn">—</strong></span>
+      <span>Movimientos: <strong id="o-f-moves">—</strong></span>
+      <span style="color:var(--text3)">Premium v6.0</span>
+    </footer>
+
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════
+     PANTALLA 8 — MODO LIBRE
+════════════════════════════════════════════════════════ -->
+<div class="screen" id="screen-free">
+  <div class="free-grid" style="position:relative;z-index:1;">
+    <div class="free-hdr">
+      <h2>🔍 Expediente del Caso Blackwood</h2>
+      <p>Toda la información del caso. Sin presión, sin tiempo.</p>
+    </div>
+    <div class="free-card" id="free-suspects"></div>
+    <div class="free-card" id="free-weapons"></div>
+    <div class="free-card" id="free-rooms"></div>
+    <div style="grid-column:1/-1;text-align:center;padding:8px 0;">
+      <button class="btn btn-back" style="padding:11px 28px;" onclick="goBack()">← Volver al Menú</button>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════
+     PANTALLA 9 — RANKING GLOBAL
+════════════════════════════════════════════════════════ -->
+<div class="screen" id="screen-leader">
+  <div class="leader-wrap" style="position:relative;z-index:1;">
+    <h2>🏆 Ranking Global</h2>
+
+    <div class="leader-table">
+      <div class="leader-hdr">
+        <div>Pos.</div>
+        <div>Detective</div>
+        <div style="text-align:right">Puntos</div>
+        <div style="text-align:right">Victorias</div>
+        <div style="text-align:right">Mejor tiempo</div>
+      </div>
+      <div id="leader-body">
+        <div class="leader-empty">Cargando ranking…</div>
+      </div>
+    </div>
+
+    <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+      <button class="btn btn-ghost" style="padding:9px 20px;" onclick="loadLeaderboard()">↺ Actualizar</button>
+      <button class="btn btn-back"  style="padding:9px 20px;" onclick="goBack()">← Volver</button>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════
+     PANTALLA 10 — ARCHIVO DEL CASO (bitácora)
+════════════════════════════════════════════════════════ -->
+<div class="screen" id="screen-archive">
+  <div class="archive-hdr">
+    <h2>📂 Archivo del Caso Blackwood</h2>
+    <button class="btn btn-back" style="padding:6px 14px;" onclick="goBack()">← Volver</button>
+  </div>
+  <div class="archive-body">
+
+    <!-- Víctima -->
+    <div class="archive-section">
+      <div class="archive-sec-hdr">☠ La Víctima — Lord Edmund Blackwood</div>
+      <div class="archive-sec-body" id="archive-victim">
+        <p style="font-size:.95rem;line-height:1.8;color:var(--text2);font-style:italic;">
+          Magnate del acero. Secretos enterrados durante décadas. Una noche de reconciliación que se convirtió en su última cena.
+        </p>
+      </div>
+    </div>
+
+    <!-- Línea de tiempo -->
+    <div class="archive-section">
+      <div class="archive-sec-hdr">🕐 Línea de Tiempo del Crimen</div>
+      <div class="archive-sec-body">
+        <div class="archive-timeline" id="archive-timeline">
+          <p style="color:var(--text3);font-style:italic;font-size:.85rem;">
+            Inicia una partida para desbloquear la línea de tiempo del crimen.
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Sospechosos -->
+    <div class="archive-section">
+      <div class="archive-sec-hdr">🔴 Los Sospechosos</div>
+      <div class="archive-sec-body" id="archive-suspects"></div>
+    </div>
+
+    <!-- Pistas recopiladas -->
+    <div class="archive-section">
+      <div class="archive-sec-hdr">🔍 Pistas Recopiladas</div>
+      <div class="archive-sec-body">
+        <div class="clue-inv" id="archive-clues">
+          <p style="color:var(--text3);font-style:italic;font-size:.85rem;">
+            Las pistas aparecerán conforme las descubras durante la partida.
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Objetivo actual -->
+    <div class="archive-section">
+      <div class="archive-sec-hdr">🎯 Objetivo Actual</div>
+      <div class="archive-sec-body">
+        <p style="font-size:.92rem;color:var(--text2);line-height:1.7;">
+          Descubre quién mató al Lord Edmund Blackwood, con qué arma y en qué habitación. 
+          Interroga a los seis sospechosos, examina cada rincón de la mansión y realiza 
+          tu acusación final cuando estés seguro. Recuerda: una acusación incorrecta 
+          puede costarte el caso.
+        </p>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════
+     MODAL — SUGESTIÓN ONLINE
+════════════════════════════════════════════════════════ -->
+<div class="overlay" id="sug-ov">
+  <div class="modal">
+    <h3>🔍 Sugerir en tu habitación</h3>
+    <div class="field">
+      <label>Sospechoso</label>
+      <select id="sug-s"></select>
+    </div>
+    <div class="field">
+      <label>Arma</label>
+      <select id="sug-w"></select>
+    </div>
+    <p style="text-align:center;font-size:.72rem;color:var(--text3);font-style:italic;margin-top:-4px;">
+      La habitación usada es tu posición actual en el tablero.
+    </p>
+    <div class="modal-btns">
+      <button class="btn btn-ghost"   onclick="closeOv('sug-ov')">Cancelar</button>
+      <button class="btn btn-suggest" id="sug-confirm">Sugerir</button>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════
+     MODAL — ACUSACIÓN ONLINE
+════════════════════════════════════════════════════════ -->
+<div class="overlay" id="acc-ov">
+  <div class="modal">
+    <h3>⚖️ Acusación Final</h3>
+    <p class="modal-warn">
+      ⚠️ Si tu acusación es incorrecta, quedarás eliminado permanentemente de la partida.
+    </p>
+    <div class="field">
+      <label>El culpable es…</label>
+      <select id="acc-s"></select>
+    </div>
+    <div class="field">
+      <label>Con el arma…</label>
+      <select id="acc-w"></select>
+    </div>
+    <div class="field">
+      <label>En la habitación…</label>
+      <select id="acc-r"></select>
+    </div>
+    <div class="modal-btns">
+      <button class="btn btn-ghost"  onclick="closeOv('acc-ov')">Cancelar</button>
+      <button class="btn btn-accuse" id="acc-confirm">¡Acusar!</button>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════
+     MODAL — REFUTACIÓN
+════════════════════════════════════════════════════════ -->
+<div class="overlay" id="refut-ov">
+  <div class="modal">
+    <h3>🃏 Carta Revelada</h3>
+    <p class="refut-from" id="refut-from">—</p>
+    <div class="refut-card" id="refut-card">—</div>
+    <p class="refut-note">Solo tú puedes ver esta carta. Úsala para descartar opciones.</p>
+    <div class="modal-btns" style="margin-top:14px;">
+      <button class="btn btn-ghost" id="refut-close">Entendido</button>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════
+     MODAL — ACUSACIÓN SINGLE PLAYER
+════════════════════════════════════════════════════════ -->
+<div class="overlay" id="sp-acc-ov">
+  <div class="modal">
+    <h3>⚖️ Acusación Final — Inspector Vance</h3>
+    <p class="modal-warn">
+      Esta es su única oportunidad, Inspector. Elija con extrema cautela.
+    </p>
+    <div class="field">
+      <label>El culpable es…</label>
+      <select id="sp-acc-s"></select>
+    </div>
+    <div class="field">
+      <label>Con el arma…</label>
+      <select id="sp-acc-w"></select>
+    </div>
+    <div class="field">
+      <label>En la habitación…</label>
+      <select id="sp-acc-r"></select>
+    </div>
+    <div class="modal-btns">
+      <button class="btn btn-ghost"  onclick="closeOv('sp-acc-ov')">Cancelar</button>
+      <button class="btn btn-accuse" id="sp-acc-confirm">Presentar acusación</button>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════
+     MODAL — INTERROGATORIO SP
+════════════════════════════════════════════════════════ -->
+<div class="overlay" id="sp-inter-ov">
+  <div class="modal" style="max-width:500px;">
+    <h3 id="sp-inter-title">Interrogatorio</h3>
+    <div id="sp-inter-body"
+      style="display:flex;flex-direction:column;gap:8px;max-height:55dvh;overflow-y:auto;">
+    </div>
+    <div class="modal-btns" style="margin-top:14px;">
+      <button class="btn btn-ghost" onclick="closeOv('sp-inter-ov')">
+        Terminar interrogatorio
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════
+     MODAL — RECONSTRUCCIÓN CINEMATOGRÁFICA DEL CRIMEN
+════════════════════════════════════════════════════════ -->
+<div class="overlay" id="recon-ov">
+  <div class="modal" style="max-width:540px;">
+    <h3>🎬 Reconstrucción del Crimen</h3>
+    <p style="text-align:center;font-style:italic;font-size:.82rem;color:var(--text2);margin-bottom:14px;">
+      Lo que realmente ocurrió aquella noche en la Mansión Blackwood.
+    </p>
+    <div id="recon-body"
+      style="display:flex;flex-direction:column;gap:10px;max-height:60dvh;overflow-y:auto;">
+    </div>
+    <div class="modal-btns" style="margin-top:16px;">
+      <button class="btn btn-ghost" id="recon-close">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════
+     MODAL — CONFIRMACIÓN DE SALIDA
+════════════════════════════════════════════════════════ -->
+<div class="overlay" id="confirm-ov">
+  <div class="modal confirm-modal" style="max-width:380px;">
+    <h3 id="confirm-title">¿Salir de la partida?</h3>
+    <p class="modal-warn" id="confirm-msg">Los progresos no se guardarán.</p>
+    <div class="modal-btns">
+      <button class="btn btn-ghost"  id="confirm-cancel">Cancelar</button>
+      <button class="btn btn-danger" id="confirm-ok">Salir</button>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════
+     GAME OVER
+════════════════════════════════════════════════════════ -->
+<div id="gameover"
+  style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.9);z-index:850;
+         align-items:center;justify-content:center;padding:16px;overflow-y:auto;">
+  <div class="go-card" id="go-card">
+    <span class="go-emoji" id="go-emoji">—</span>
+    <div class="go-title"  id="go-title">—</div>
+    <div class="go-sub"    id="go-sub">—</div>
+    <div class="go-sol"    id="go-sol"></div>
+    <div class="go-ending" id="go-ending"></div>
+    <div class="go-score"  id="go-score"></div>
+
+    <!-- Botón reconstrucción (solo si pierde en SP) -->
+    <div class="go-recon-btn" id="go-recon-btn" style="display:none;margin-bottom:12px;">
+      <button class="btn btn-danger" style="width:100%;padding:10px;">
+        🎬 Ver reconstrucción del crimen
+      </button>
+    </div>
+
+    <!-- Botón archivo -->
+    <div id="go-archive-btn" style="display:none;margin-bottom:12px;">
+      <button class="btn btn-ghost" style="width:100%;padding:10px;" onclick="goArchive()">
+        📂 Revisar Archivo del Caso
+      </button>
+    </div>
+
+    <div class="go-btns">
+      <button class="btn btn-back"    id="go-menu"    style="flex:1;padding:11px;">← Menú</button>
+      <button class="btn btn-restart" id="go-restart" style="flex:1;padding:11px;">↺ Jugar de Nuevo</button>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════
+     CONTENEDOR DE TOASTS
+════════════════════════════════════════════════════════ -->
+<div id="toasts" aria-live="polite" aria-atomic="true"></div>
+
+</body>
+</html>
