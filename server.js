@@ -77,7 +77,7 @@ const io = new Server(server, {
 let state = createOnlineState();
 
 // ── Archivos estáticos ────────────────────────────────────
-app.use(express.static(path.join(__dirname, "public")));
+app.use(express.static(path.join(__dirname, "Public")));
 
 // ── APIs REST ─────────────────────────────────────────────
 app.get("/api/catalog",     (_, res) => res.json({ suspects: SUSPECTS, weapons: WEAPONS, rooms: ROOMS }));
